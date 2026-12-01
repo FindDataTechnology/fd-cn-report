@@ -16,6 +16,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
 ]
 dependencies = [
+    "fd-open-data-protocol>=0.5.5",
     "fastmcp>=4.2.4,<5",
     "sqlalchemy>=2.0",
     "python-dotenv>=1.0",
