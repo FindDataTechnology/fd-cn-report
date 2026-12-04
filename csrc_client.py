@@ -178,13 +178,14 @@ def list_csrc_filings(
         begin_date / end_date: optional ``YYYY-MM-DD`` post-filter on published date.
         limit: max rows.
 
-    Returns ``[{title, published, url, source}]``. Never raises - returns ``[]``.
+    Returns ``[{title, published, url, source}]``. A genuinely empty page
+    returns ``[]``; an upstream failure raises ``DataSourceError``.
     # undocumented - UNVERIFIED: filings URL + HTML structure.
     """
     try:
         html_text = _fetch_html(_URLS["filings"])
-    except Exception:
-        return []
+    except Exception as exc:
+        raise U.DataSourceError(f"csrc filings request failed: {exc}") from exc
     rows = _parse_list(html_text, limit=max(limit * 2, 20))
     if begin_date:
         rows = [r for r in rows if r["published"] >= begin_date]

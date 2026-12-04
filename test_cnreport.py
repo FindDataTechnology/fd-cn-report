@@ -269,6 +269,82 @@ def test_get_filing_invalid_returns_error(monkeypatch):
 
     result = get_filing("nonexistent", ticker_or_name="600519")
     assert "error" in result
+    assert result["code"] == "not_found"
+
+
+def test_get_filing_ticker_is_required_in_schema():
+    import inspect
+
+    from server import get_filing
+
+    param = inspect.signature(get_filing).parameters["ticker_or_name"]
+    assert param.default is inspect.Parameter.empty
+
+
+def test_get_filing_empty_ticker_is_parameter_error():
+    from cnreport_tools import get_filing
+
+    result = get_filing("1219730876", "")
+    assert result["code"] == "invalid_argument"
+
+
+def test_get_filing_upstream_failure_is_distinct(monkeypatch):
+    import cninfo_client
+    from cnreport_tools import get_filing
+
+    monkeypatch.setattr(
+        cninfo_client, "lookup_company",
+        lambda name: {"stock_code": "600519", "org_id": "gssh0600519"},
+    )
+
+    def boom(*a, **k):
+        raise RuntimeError("connection reset")
+
+    monkeypatch.setattr(cninfo_client, "query_announcements", boom)
+    result = get_filing("1219730876", "600519")
+    assert result["code"] == "upstream_error"
+    assert "connection reset" in result["error"]
+
+
+def test_get_filing_paginates_past_first_page(monkeypatch):
+    import cninfo_client
+
+    target = "1219730876"
+
+    def row(i: str):
+        return {
+            "announcementId": i,
+            "announcementTitle": f"公告{i}",
+            "announcementTime": 1700000000000,
+            "adjunctUrl": f"finalpage/{i}.PDF",
+            "secCode": "600519",
+            "secName": "贵州茅台",
+        }
+
+    def fake_post(path, data):
+        page = int(data["pageNum"])
+        if page == 1:
+            return {"announcements": [row(f"page1-{i}") for i in range(50)]}
+        return {"announcements": [row(target)]}
+
+    monkeypatch.setattr(cninfo_client, "_post_json", fake_post)
+    found = cninfo_client.get_announcement(
+        target, stock_code="600519", org_id="gssh0600519",
+    )
+    assert found and found["announcement_id"] == target
+
+
+def test_list_sse_filings_upstream_error_surfaces(monkeypatch):
+    import sse_client
+    from server import list_sse_filings
+
+    def boom(*a, **k):
+        raise sse_client.U.DataSourceError("network down")
+
+    monkeypatch.setattr(sse_client, "list_sse_filings", boom)
+    result = list_sse_filings("600519")
+    assert "error" in result and "network down" in result["error"]
+    assert "filings" not in result
 
 
 def test_get_financials_all(monkeypatch):

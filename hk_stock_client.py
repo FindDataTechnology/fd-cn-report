@@ -142,14 +142,16 @@ _STMT_TTL = 600.0
 
 def get_hk_financials(stock_code: str) -> dict[str, dict]:
     """Return income/balance/cashflow statements for a HK stock.
-    
-    Uses akshare's stock_financial_hk_report_em which returns all
-    three statements in one call. Results are cached for _STMT_TTL seconds.
-    
+
+    Each statement is a separate ``stock_financial_hk_report_em`` query (the
+    upstream endpoint takes an ``indicator`` selector). A statement whose
+    upstream call fails is returned empty with a ``reason`` — never filled
+    from another statement. Results are cached per (ticker, statement) for
+    ``_STMT_TTL`` seconds.
+
     Returns:
         {income_statement: {columns, data}, balance_sheet: {columns, data},
          cashflow: {columns, data}}
-        or raises if akshare is unavailable.
     """
     try:
         import akshare as ak  # noqa: WPS433
@@ -159,29 +161,27 @@ def get_hk_financials(stock_code: str) -> dict[str, dict]:
         ) from e
 
     ticker = _format_ticker(stock_code)
-    cache_key = (ticker,)
-    now = time.monotonic()
-    cached = _STMT_CACHE.get(cache_key)
-    if cached and now - cached[0] < _STMT_TTL:
-        return cached[1]
-
     bare = _strip_leading_zeros(ticker)
-    try:
-        df = ak.stock_financial_hk_report_em(symbol=bare)
-    except Exception as e:
-        raise RuntimeError(f"akshare HK financial report failed: {e}") from e
-
-    if df is None or df.empty:
-        return {"income_statement": {"columns": [], "data": []},
-                "balance_sheet": {"columns": [], "data": []},
-                "cashflow": {"columns": [], "data": []}}
-
-    out: dict[str, dict] = {
-        "income_statement": _serialize_df(df),
-        "balance_sheet": _serialize_df(df),
-        "cashflow": _serialize_df(df),
-    }
-    _STMT_CACHE[cache_key] = (now, out)
+    now = time.monotonic()
+    out: dict[str, dict] = {}
+    for statement, indicator in _STATEMENT_SINA_PARAM.items():
+        cache_key = (ticker, statement)
+        cached = _STMT_CACHE.get(cache_key)
+        if cached and now - cached[0] < _STMT_TTL:
+            out[statement] = cached[1]
+            continue
+        try:
+            df = ak.stock_financial_hk_report_em(symbol=bare, indicator=indicator)
+        except Exception as e:  # noqa: BLE001 — one table must not sink the rest
+            out[statement] = {
+                "columns": [],
+                "data": [],
+                "reason": f"akshare HK {indicator} failed: {e}",
+            }
+            continue
+        payload = _serialize_df(df)
+        _STMT_CACHE[cache_key] = (now, payload)
+        out[statement] = payload
     return out
 
 

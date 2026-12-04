@@ -57,9 +57,10 @@ def test_list_csrc_filings_date_filter(monkeypatch):
     assert all(r["published"] >= "2024-03-01" for r in rows)
 
 
-def test_list_csrc_filings_network_error_returns_empty(monkeypatch):
+def test_list_csrc_filings_network_error_raises(monkeypatch):
     _patch_html(monkeypatch, raises=True)
-    assert csrc_client.list_csrc_filings() == []
+    with pytest.raises(csrc_client.U.DataSourceError):
+        csrc_client.list_csrc_filings()
 
 
 # ── review status ─────────────────────────────────────────────────

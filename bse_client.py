@@ -136,8 +136,8 @@ def _bse_native_filings(
         body["title"] = title
     try:
         payload = _post_json("/api/disclosure/announcementList", body)
-    except Exception:
-        return []
+    except Exception as exc:
+        raise U.DataSourceError(f"bse native filings request failed: {exc}") from exc
     rows = []
     if isinstance(payload, dict):
         for key in ("result", "announcements", "data", "list"):
@@ -193,13 +193,18 @@ def list_bse_filings(
         limit: max rows to return.
 
     Returns a list of ``{announcement_id, title, form, published, pdf_url,
-    stock_code, source}``. Never raises on a missing company / empty result -
-    returns ``[]``.
+    stock_code, source}``. A bad code or genuinely empty result returns ``[]``;
+    an upstream failure on both paths raises ``DataSourceError``.
     """
     code = (stock_code or "").strip()
     if not _is_bse_code(code):
         return []
-    rows = _bse_native_filings(code, title=title, year=year, limit=limit)
+    try:
+        rows = _bse_native_filings(code, title=title, year=year, limit=limit)
+    except U.DataSourceError:
+        # The native endpoint is best-effort; fall through to the reliable
+        # CNINFO path. If that also fails, its error is what surfaces.
+        rows = []
     if not rows:
         rows = _cninfo_fallback_filings(code, title=title, year=year, limit=limit)
     return rows

@@ -80,6 +80,12 @@ py-modules = [
     "csrc_client",
     "ministry_stats_client",
     "catalog",
+    "wellknown",
+    "grant_verify",
+    "series_export",
+    "bank_money_akshare",
+    "bank_money_gta",
+    "bank_ratio_f10",
 ]
 
 [tool.setuptools.package-data]

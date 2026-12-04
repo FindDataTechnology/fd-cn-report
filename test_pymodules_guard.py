@@ -1,4 +1,4 @@
-"""Guardrail: every ``*_client.py`` and ``official_client_utils.py`` at the
+"""Guardrail: every top-level module (``*.py`` except ``test_*``) at the
 package root MUST be listed in ``[tool.setuptools] py-modules``.
 
 ``fd-cn-report`` is a flat ``py-modules`` package (not a package tree), so a
@@ -30,20 +30,19 @@ def _load_pymodules() -> set[str]:
         return set(re.findall(r'"([^"]+)"', block))
 
 
-def _root_client_modules() -> set[str]:
-    """Every ``*_client.py`` at the package root, plus the shared utils module.
+def _root_modules() -> set[str]:
+    """Every shippable top-level module at the package root.
 
-    Excludes ``test_*`` files (e.g. ``test_sse_client.py``) which happen to end
-    in ``_client.py`` but are tests, not shippable modules.
+    Excludes ``test_*`` files (tests, not shippable modules). Catches
+    non-client modules like ``wellknown`` too — the old client-only scan let
+    ``server.py``'s top-level ``import wellknown`` ship a broken wheel.
     """
-    mods = {p.stem for p in _ROOT.glob("*_client.py") if not p.name.startswith("test_")}
-    mods.add("official_client_utils")
-    return mods
+    return {p.stem for p in _ROOT.glob("*.py") if not p.name.startswith("test_")}
 
 
-def test_every_client_module_is_listed_in_pymodules():
+def test_every_root_module_is_listed_in_pymodules():
     listed = _load_pymodules()
-    missing = _root_client_modules() - listed
+    missing = _root_modules() - listed
     assert not missing, (
         "these root modules are NOT in [tool.setuptools] py-modules and would "
         f"not ship in the wheel: {sorted(missing)}. Add them to pyproject.toml."

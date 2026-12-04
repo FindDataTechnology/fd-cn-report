@@ -35,6 +35,9 @@ import httpx
 _BASE = "http://www.cninfo.com.cn"
 _PDF_CDN = "http://static.cninfo.com.cn/"
 _TIMEOUT = 30.0
+# Shortcut: page cap for the announcement history query. Raise it (or add a
+# true by-id lookup) if announcements older than 5000 rows must be reachable.
+_MAX_PAGES = 100
 _UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -261,7 +264,6 @@ def query_announcements(
         "stock": f"{stock_code},{org_id}" if org_id else stock_code,
         "tabName": "fulltext",
         "pageSize": str(page_size),
-        "pageNum": "1",
         "column": _column_from_org_id(org_id) or "sse",
         "plate": "",
         "searchkey": "",
@@ -290,47 +292,56 @@ def query_announcements(
         # Explicit publication window. Missing bound is left open on that side.
         data["seDate"] = f"{since or '2000-01-01'}~{until or '2099-12-31'}"
 
-    payload = _post_json("/new/hisAnnouncement/query", data)
-    rows = payload.get("announcements") or [] if isinstance(payload, dict) else []
-    if rows is None:
-        rows = []
-
     results: list[dict] = []
-    for row in rows:
-        mapped = _map_announcement_row(row)
-        # Post-hoc form filter (form path only): belt-and-braces over CNINFO's
-        # server-side `category` filter. Match by mapped["form"] when it's a
-        # known Chinese name; fall back to title substring otherwise.
-        if form:
-            row_form = mapped.get("form") or ""
-            row_title = mapped.get("title") or ""
-            if form in _FORM_CATEGORIES:
-                if row_form != form:
-                    continue
-            else:
-                if form not in row_form and form not in row_title:
-                    continue
-        # Post-hoc year filter: periodic-report titles embed the fiscal year
-        # (e.g. "2023年年度报告", "2023半年度报告"). Most titles use "{year}年",
-        # but some banks omit the 年 between year and form ("2023半年度报告"),
-        # so match the bare year string. The `category` path is skipped —
-        # special-report titles rarely embed the year; rely on seDate there.
-        if (
-            year is not None
-            and category is None
-            and str(year) not in (mapped.get("title") or "")
-        ):
-            continue
-        # Post-hoc window filter (belt-and-braces over server-side seDate).
-        published = mapped.get("published") or ""
-        if published:
-            if since and published < since:
+    page_num = 1
+    while True:
+        data["pageNum"] = str(page_num)
+        payload = _post_json("/new/hisAnnouncement/query", data)
+        rows = payload.get("announcements") or [] if isinstance(payload, dict) else []
+        if not isinstance(rows, list):
+            rows = []
+
+        for row in rows:
+            mapped = _map_announcement_row(row)
+            # Post-hoc form filter (form path only): belt-and-braces over CNINFO's
+            # server-side `category` filter. Match by mapped["form"] when it's a
+            # known Chinese name; fall back to title substring otherwise.
+            if form:
+                row_form = mapped.get("form") or ""
+                row_title = mapped.get("title") or ""
+                if form in _FORM_CATEGORIES:
+                    if row_form != form:
+                        continue
+                else:
+                    if form not in row_form and form not in row_title:
+                        continue
+            # Post-hoc year filter: periodic-report titles embed the fiscal year
+            # (e.g. "2023年年度报告", "2023半年度报告"). Most titles use "{year}年",
+            # but some banks omit the 年 between year and form ("2023半年度报告"),
+            # so match the bare year string. The `category` path is skipped —
+            # special-report titles rarely embed the year; rely on seDate there.
+            if (
+                year is not None
+                and category is None
+                and str(year) not in (mapped.get("title") or "")
+            ):
                 continue
-            if until and published > until:
-                continue
-        results.append(mapped)
-        if len(results) >= limit:
+            # Post-hoc window filter (belt-and-braces over server-side seDate).
+            published = mapped.get("published") or ""
+            if published:
+                if since and published < since:
+                    continue
+                if until and published > until:
+                    continue
+            results.append(mapped)
+            if len(results) >= limit:
+                return results
+        # A short page is the last page. _MAX_PAGES is a shortcut: older
+        # announcements beyond 5000 rows need a direct-id endpoint, not more
+        # paging.
+        if len(rows) < page_size or page_num >= _MAX_PAGES:
             break
+        page_num += 1
     return results
 
 
@@ -393,14 +404,17 @@ def get_announcement(
     """Fetch a single announcement by id, narrowed by stock when supplied.
 
     CNINFO does not expose a `/announcement/<id>` endpoint, so this falls
-    back to the listing endpoint over the company's full disclosure
-    history and picks the matching row. With stock_code+org_id supplied,
-    this is cheap; without, we must enumerate.
+    back to paginating the company's disclosure history and picks the
+    matching row. ``stock_code`` + ``org_id`` are therefore required — without
+    them there is nothing to enumerate, and treating that as "not found"
+    would hide a caller mistake.
     """
-    if stock_code and org_id:
-        rows = query_announcements(stock_code, org_id, limit=200)
-        for r in rows:
-            if r["announcement_id"] == announcement_id:
-                return r
-    # Fallback: nothing to narrow by → bail.
+    if not (stock_code and org_id):
+        raise ValueError(
+            "get_announcement requires stock_code and org_id to narrow the lookup"
+        )
+    rows = query_announcements(stock_code, org_id, limit=200)
+    for r in rows:
+        if r["announcement_id"] == announcement_id:
+            return r
     return None

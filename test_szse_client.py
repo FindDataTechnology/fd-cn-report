@@ -82,9 +82,10 @@ def test_list_szse_filings_non_szse_code_returns_empty(monkeypatch):
     assert szse_client.list_szse_filings("600519") == []
 
 
-def test_list_szse_filings_network_error_returns_empty(monkeypatch):
+def test_list_szse_filings_network_error_raises(monkeypatch):
     _patch_filings(monkeypatch, raises=True)
-    assert szse_client.list_szse_filings("000001") == []
+    with pytest.raises(szse_client.U.DataSourceError):
+        szse_client.list_szse_filings("000001")
 
 
 def test_get_szse_annual_report_filing(monkeypatch):

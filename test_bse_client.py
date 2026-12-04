@@ -114,6 +114,17 @@ def test_list_bse_filings_both_paths_empty(monkeypatch):
     assert bse_client.list_bse_filings("835185") == []
 
 
+def test_list_bse_filings_both_paths_fail_raises(monkeypatch):
+    _patch_bse_native(monkeypatch, raises=True)
+
+    def boom(*a, **k):
+        raise bse_client.U.DataSourceError("cninfo down")
+
+    monkeypatch.setattr(bse_client, "_cninfo_fallback_filings", boom)
+    with pytest.raises(bse_client.U.DataSourceError):
+        bse_client.list_bse_filings("835185")
+
+
 def test_get_bse_annual_report_filing(monkeypatch):
     _patch_bse_native(monkeypatch)
     _disable_cninfo_fallback(monkeypatch)

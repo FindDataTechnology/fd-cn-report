@@ -1114,21 +1114,31 @@ def list_filings(
 
 
 @_tool_safe
-def get_filing(announcement_id: str, ticker_or_name: Optional[str] = None) -> dict:
+def get_filing(announcement_id: str, ticker_or_name: str) -> dict:
     """Fetch one announcement's metadata + PDF URL by id."""
     import cninfo_client
 
-    stock_code = org_id = None
-    if ticker_or_name:
-        company = cninfo_client.lookup_company(ticker_or_name)
-        if company:
-            stock_code = company["stock_code"]
-            org_id = company["org_id"]
-    row = cninfo_client.get_announcement(
-        announcement_id, stock_code=stock_code, org_id=org_id,
-    )
+    if not ticker_or_name:
+        return {
+            "error": "ticker_or_name is required to look up an announcement by id",
+            "code": "invalid_argument",
+        }
+    company = cninfo_client.lookup_company(ticker_or_name)
+    if not company:
+        return {
+            "error": f"no company matched: {ticker_or_name!r}",
+            "code": "invalid_argument",
+        }
+    try:
+        row = cninfo_client.get_announcement(
+            announcement_id,
+            stock_code=company["stock_code"],
+            org_id=company["org_id"],
+        )
+    except Exception as e:  # noqa: BLE001 — distinguish upstream failure from absence
+        return {"error": f"{type(e).__name__}: {e}", "code": "upstream_error"}
     if not row:
-        return {"error": f"no announcement found: {announcement_id!r}"}
+        return {"error": f"no announcement found: {announcement_id!r}", "code": "not_found"}
     return row
 
 

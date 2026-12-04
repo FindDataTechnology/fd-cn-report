@@ -198,8 +198,9 @@ def list_sse_filings(
         limit: max rows to return (page size is over-fetched then truncated).
 
     Returns a list of ``{announcement_id, title, form, published, pdf_url,
-    stock_code, source}``. Never raises on a missing company / empty result -
-    returns ``[]``.  # undocumented - verify live: queryCompanyBulletin.do
+    stock_code, source}``. A bad code or genuinely empty result returns ``[]``;
+    an upstream failure raises ``DataSourceError`` (not an empty list).
+    # undocumented - verify live: queryCompanyBulletin.do
     """
     code = (stock_code or "").strip()
     if not _is_sse_code(code):
@@ -222,8 +223,8 @@ def list_sse_filings(
     }
     try:
         payload = _post_form("/security/stock/queryCompanyBulletin.do", data)
-    except Exception:
-        return []
+    except Exception as exc:
+        raise U.DataSourceError(f"sse filings request failed: {exc}") from exc
     rows = []
     if isinstance(payload, dict):
         rows = payload.get("result") or []

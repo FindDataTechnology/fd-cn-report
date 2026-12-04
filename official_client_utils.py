@@ -36,6 +36,14 @@ _RETRY_STATUS = {429, 500, 502, 503, 504}
 _STAT_CACHE_DIR = Path(__file__).resolve().parent / ".cache" / "stats"
 
 
+class DataSourceError(RuntimeError):
+    """Upstream request failed (network / 5xx / unparseable).
+
+    Clients raise this for the "we could not ask" case so tool callers can
+    tell it apart from "we asked and there was nothing" (an empty list).
+    """
+
+
 def make_client(
     base_url: str = "",
     *,

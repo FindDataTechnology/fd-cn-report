@@ -712,14 +712,15 @@ def list_filings(
 
 
 @app.tool(annotations=TOOL_ANNOTATIONS["get_filing"])
-def get_filing(announcement_id: str, ticker_or_name: Optional[str] = None) -> dict:
+def get_filing(announcement_id: str, ticker_or_name: str) -> dict:
     """Fetch one CNINFO announcement's metadata + PDF URL by id.
 
     Args:
         announcement_id: CNINFO announcementId.
-        ticker_or_name: company hint to narrow the lookup (recommended).
+        ticker_or_name: company ticker (required) — the id alone cannot be
+            looked up, so omitting it is a parameter error, not "not found".
 
-    Returns: same shape as list_filings entries, or {error}.
+    Returns: same shape as list_filings entries, or {error, code}.
     """
     return T.get_filing(announcement_id, ticker_or_name=ticker_or_name)
 

@@ -167,8 +167,9 @@ def list_szse_filings(
         limit: max rows to return.
 
     Returns a list of ``{announcement_id, title, form, published, pdf_url,
-    stock_code, source}``. Never raises on a missing company / empty result -
-    returns ``[]``.  # undocumented - verify live: annList
+    stock_code, source}``. A bad code or genuinely empty result returns ``[]``;
+    an upstream failure raises ``DataSourceError`` (not an empty list).
+    # undocumented - verify live: annList
     """
     code = (stock_code or "").strip()
     if not _is_szse_code(code):
@@ -186,8 +187,8 @@ def list_szse_filings(
     }
     try:
         payload = _post_json("/api/disc/announcement/annList", body)
-    except Exception:
-        return []
+    except Exception as exc:
+        raise U.DataSourceError(f"szse filings request failed: {exc}") from exc
     results = [_map_announcement(r, code) for r in _rows_from_payload(payload) if isinstance(r, dict)]
     if title:
         results = [r for r in results if title in (r.get("title") or "")]

@@ -101,9 +101,10 @@ def test_list_sse_filings_non_sse_code_returns_empty(monkeypatch):
     assert sse_client.list_sse_filings("000001") == []
 
 
-def test_list_sse_filings_network_error_returns_empty(monkeypatch):
+def test_list_sse_filings_network_error_raises(monkeypatch):
     _patch_filings(monkeypatch, raises=True)
-    assert sse_client.list_sse_filings("600519") == []
+    with pytest.raises(sse_client.U.DataSourceError):
+        sse_client.list_sse_filings("600519")
 
 
 def test_get_sse_annual_report_filing(monkeypatch):
