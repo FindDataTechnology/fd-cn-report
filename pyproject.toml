@@ -19,6 +19,7 @@ dependencies = [
     "fd-open-data-protocol>=0.5.3",
     "fastmcp>=4.2.4,<5",
     "sqlalchemy>=2.0",
+    "psycopg[binary]>=3.2",
     "python-dotenv>=1.0",
     "httpx>=0.27",
     "pypdf>=4.0",

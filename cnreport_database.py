@@ -33,6 +33,50 @@ logger = logging.getLogger(__name__)
 
 _DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "daas.db"
 
+#: PG 连接串环境变量（共享 cheap-ts PG，role/db=fd_cn_report）。设置后服务读写
+#: 一律走 Postgres；未设置时回退 ``DAAS_DATABASE_URL``（本地/测试 SQLite 文件）。
+PG_URI_ENV = "FD_CN_REPORT_PG_URI"
+LEGACY_URL_ENV = "DAAS_DATABASE_URL"
+
+
+def resolve_database_url(database_url: Optional[str] = None) -> str:
+    """解析数据库连接串，**PG 优先、显式 SQLite 回退**。
+
+    优先级：显式参数 > ``FD_CN_REPORT_PG_URI``（共享 PG）> ``DAAS_DATABASE_URL``
+    （既有 SQLite/其它 URL）> 默认本地 ``daas.db``。
+    """
+    if database_url is not None:
+        return _normalize_pg_url(database_url)
+    pg_uri = os.environ.get(PG_URI_ENV, "").strip()
+    if pg_uri:
+        return _normalize_pg_url(pg_uri)
+    return _normalize_pg_url(
+        os.environ.get(LEGACY_URL_ENV, f"sqlite:///{_DEFAULT_DB_PATH}")
+    )
+
+
+def _normalize_pg_url(url: str) -> str:
+    """把裸 ``postgresql://`` 规整为 SQLAlchemy 的 psycopg v3 方言。
+
+    共享 PG 凭据串统一用 ``postgresql://`` 写法；SQLAlchemy 默认方言找 psycopg2，
+    本仓只依赖 psycopg v3（``psycopg[binary]``），故显式落到 ``+psycopg`` 方言。
+    """
+    if url.startswith("postgresql+") or url.startswith("postgres+"):
+        return url
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://"):]
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://"):]
+    return url
+
+
+def _backend_of(url: str) -> str:
+    if url.startswith("postgresql"):
+        return "postgresql"
+    if url.startswith("sqlite"):
+        return "sqlite"
+    return url.split(":", 1)[0]
+
 
 def make_report_id(
     source: str,
@@ -56,15 +100,17 @@ class CnreportDatabase:
     """Engine + session factory + CRUD for the cnreport tables."""
 
     def __init__(self, database_url: Optional[str] = None):
-        if database_url is None:
+        resolved = resolve_database_url(database_url)
+        if resolved.startswith("sqlite"):
             _DEFAULT_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-            database_url = os.environ.get(
-                "DAAS_DATABASE_URL",
-                f"sqlite:///{_DEFAULT_DB_PATH}",
-            )
-        self._database_url = database_url
+        self._database_url = resolved
+        self._backend = _backend_of(resolved)
         self._engine: Optional[Engine] = None
         self._session_factory: Optional[sessionmaker] = None
+
+    @property
+    def backend(self) -> str:
+        return self._backend
 
     @property
     def engine(self) -> Engine:
@@ -84,14 +130,17 @@ class CnreportDatabase:
             self._database_url,
             echo=False,
             connect_args=(
-                {"check_same_thread": False}
-                if self._database_url.startswith("sqlite")
-                else {}
+                {"check_same_thread": False} if self._backend == "sqlite" else {}
             ),
         )
         self._session_factory = sessionmaker(bind=self._engine)
         Base.metadata.create_all(self._engine)
-        logger.info("Cnreport DB initialized: %s", self._database_url)
+        # 启动日志具名声明后端，便于排查「是否真的走了 PG」。
+        logger.info(
+            "Cnreport DB initialized: backend=%s url=%s",
+            self._backend,
+            self._database_url,
+        )
 
     def dispose(self) -> None:
         if self._engine is not None:

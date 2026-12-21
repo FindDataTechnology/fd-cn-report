@@ -5,19 +5,17 @@ Idempotent — Base.metadata.create_all only adds missing tables.
 """
 from __future__ import annotations
 
-import os
-
 from sqlalchemy import create_engine  # noqa: E402
 
 from cnreport_models import Base  # noqa: E402
-from cnreport_database import _DEFAULT_DB_PATH  # noqa: E402
+from cnreport_database import resolve_database_url  # noqa: E402
 
 
 def main() -> None:
-    url = os.environ.get("DAAS_DATABASE_URL", f"sqlite:///{_DEFAULT_DB_PATH}")
+    url = resolve_database_url()
     engine = create_engine(url)
     Base.metadata.create_all(engine)
-    print(f"cnreport tables ensured at {url}")
+    print(f"cnreport tables ensured at backend={url.split(':', 1)[0]} {url}")
 
 
 if __name__ == "__main__":
